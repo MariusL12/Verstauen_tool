@@ -1,0 +1,143 @@
+<!DOCTYPE html>
+<html lang="de"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Container-Stuffing-Tool</title>
+<style>
+:root{box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px);--bg:#f4f6f9;--card:#fff;--tx:#1b2430;--mu:#5d6b7c;--bd:#d9dee5;--ac:#1664d9;--wa:#c0392b;--stage:#e6ebf1}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#10151c;--card:#19212b;--tx:#e8edf3;--mu:#93a1b3;--bd:#2b3644;--ac:#5b9bff;--wa:#ff7a6b;--stage:#222c38}}
+:root[data-theme="dark"]{--bg:#10151c;--card:#19212b;--tx:#e8edf3;--mu:#93a1b3;--bd:#2b3644;--ac:#5b9bff;--wa:#ff7a6b;--stage:#222c38}
+html{scroll-padding-top:env(safe-area-inset-top,0px)}
+body{margin:0;background:var(--bg);color:var(--tx);font:15px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+main{max-width:1200px;margin:0 auto;padding:16px}
+h1{font-size:22px;margin:0 0 4px}h2{font-size:16px;margin:0 0 10px}
+.sub{color:var(--mu);margin:0 0 16px}
+.card{background:var(--card);border:1px solid var(--bd);border-radius:10px;padding:14px;margin-bottom:14px}
+.cols{display:flex;gap:14px;flex-wrap:wrap}.cols>div{flex:1 1 420px;min-width:0}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%}
+th{font-size:12px;color:var(--mu);text-align:left;font-weight:600;padding:2px 4px}
+td{padding:3px 4px}
+input,select{font:inherit;color:var(--tx);background:var(--bg);border:1px solid var(--bd);border-radius:6px;padding:5px 6px;width:70px;max-width:100%}
+input.w{width:110px}input[type=checkbox]{width:auto}
+select{width:100%}
+.dot{display:inline-block;width:12px;height:12px;border-radius:3px}
+button{font:inherit;cursor:pointer;border-radius:6px;border:1px solid var(--bd);background:var(--card);color:var(--tx);padding:6px 12px}
+button.p{background:var(--ac);border-color:var(--ac);color:#fff;font-weight:600}
+button.x{padding:2px 8px;color:var(--mu)}button:disabled{opacity:.4;cursor:default}
+.grid4{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-top:8px}
+.grid4 label{font-size:12px;color:var(--mu)}.grid4 input{width:100%;box-sizing:border-box}
+#stage{position:relative;height:400px;background:var(--stage);border-radius:8px;touch-action:none;cursor:grab}
+#stage canvas{display:block}
+.tabs{display:flex;gap:6px;flex-wrap:wrap;margin:8px 0}
+.tabs button.on{background:var(--ac);color:#fff;border-color:var(--ac)}
+.kpi{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:8px;margin:10px 0}
+.kpi div{background:var(--bg);border-radius:8px;padding:8px}.kpi b{display:block;font-size:18px}.kpi span{font-size:12px;color:var(--mu)}
+.warn{color:var(--wa);font-weight:600}.hint{font-size:12px;color:var(--mu)}
+</style></head><body><main>
+<h1>Container-Stuffing-Tool</h1>
+<p class="sub">Packstücke eingeben, Container oder LKW wählen, Beladung berechnen. Prototyp mit Block-Packalgorithmus.</p>
+<div class="cols">
+<div>
+<div class="card"><h2>1. Packstücke</h2>
+<div class="scroll"><table><thead><tr><th></th><th>Name</th><th>L cm</th><th>B cm</th><th>H cm</th><th>Menge</th><th>kg/Stk</th><th>Drehen</th><th>Stapeln</th><th></th></tr></thead><tbody id="cg"></tbody></table></div>
+<p><button id="add" onclick="addRow()">+ Sorte hinzufügen</button> <span class="hint">bis zu 6 Sorten · „Drehen“ erlaubt alle 6 Lagen, sonst nur um die Hochachse</span></p></div>
+<div class="card"><h2>2. Container / LKW</h2>
+<select id="cs" onchange="pick()"></select>
+<div class="grid4"><div><label>Länge cm</label><input id="cl" type="number"></div><div><label>Breite cm</label><input id="cb" type="number"></div><div><label>Höhe cm</label><input id="ch" type="number"></div><div><label>Nutzlast kg</label><input id="cp" type="number"></div></div>
+<p class="hint">Innenmaße sind Richtwerte, bitte mit deinem Equipment abgleichen.</p>
+<button class="p" onclick="calc()">Beladung berechnen</button></div>
+</div>
+<div>
+<div class="card"><h2>3. Ergebnis</h2><div id="sum"></div><div class="tabs" id="tabs"></div>
+<div id="stage"></div><p class="hint">Ziehen = drehen · Mausrad = zoomen · Rote Kante = Türseite</p>
+<div class="kpi" id="kpi"></div><div class="scroll" id="lst"></div></div>
+</div></div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+const $=s=>document.querySelector(s);
+const CONT={"20ft Standard (DC)":[589.8,235.2,239.3,28200],"40ft Standard (DC)":[1203.5,235.2,239.3,28800],"40ft High Cube (HC)":[1203.5,235.2,269.5,28620],"45ft High Cube (HC)":[1355,235,269.5,27600],"LKW Sattelauflieger 13,6 m":[1360,248,270,24000],"LKW Mega-Trailer":[1360,248,300,24000],"LKW 7,5 t Koffer":[620,245,240,3000],"Transporter lang":[420,170,190,1200],"Benutzerdefiniert":[600,240,240,20000]};
+const COL=["#2f6fed","#e8863a","#3bb273","#c04bd6","#e5c029","#d64b6a"];
+let cargo=[{n:"Karton A",l:79,b:60,h:61,q:209,w:15,rot:true,st:true}],res=[],left=[],cur=0;
+$("#cs").innerHTML=Object.keys(CONT).map(k=>`<option>${k}</option>`).join("");
+$("#cs").value="40ft High Cube (HC)";
+function pick(){const v=CONT[$("#cs").value];$("#cl").value=v[0];$("#cb").value=v[1];$("#ch").value=v[2];$("#cp").value=v[3]}
+function table(){
+ $("#cg").innerHTML=cargo.map((c,i)=>`<tr><td><i class="dot" style="background:${COL[i]}"></i></td><td><input class="w" value="${c.n.replace(/"/g,"&quot;")}" oninput="cargo[${i}].n=this.value"></td>`+
+ ["l","b","h","q","w"].map(k=>`<td><input type="number" min="0" step="any" value="${c[k]}" oninput="cargo[${i}].${k}=+this.value"></td>`).join("")+
+ `<td><input type="checkbox" ${c.rot?"checked":""} onchange="cargo[${i}].rot=this.checked"></td><td><input type="checkbox" ${c.st?"checked":""} onchange="cargo[${i}].st=this.checked"></td><td><button class="x" onclick="del(${i})">×</button></td></tr>`).join("");
+ $("#add").disabled=cargo.length>=6}
+function addRow(){cargo.push({n:"Karton "+"ABCDEF"[cargo.length],l:50,b:40,h:40,q:100,w:10,rot:true,st:true});table()}
+function del(i){cargo.splice(i,1);table()}
+function orients(c){const p=c.rot?[[c.l,c.b,c.h],[c.l,c.h,c.b],[c.b,c.l,c.h],[c.b,c.h,c.l],[c.h,c.l,c.b],[c.h,c.b,c.l]]:[[c.l,c.b,c.h],[c.b,c.l,c.h]];const s=new Set();return p.filter(o=>!s.has(o+"")&&s.add(o+""))}
+function packOne(rem,C,rnd){
+ const [L,W,H,P]=C;let wl=P;const out=[];let free=[{x:0,y:0,z:0,l:L,b:W,h:H}];
+ while(free.length){
+  free.sort((a,c)=>a.x-c.x||a.y-c.y||a.z-c.z);
+  const f=free.shift();let best=null;
+  cargo.forEach((c,i)=>{
+   if(rem[i]<=0)return;const mw=c.w>0?Math.floor(wl/c.w):1e9;if(mw<=0)return;
+   for(const o of orients(c)){
+    const nx=Math.floor((f.l+1e-6)/o[0]),ny=Math.floor((f.b+1e-6)/o[1]);let nz=Math.floor((f.h+1e-6)/o[2]);
+    if(!c.st)nz=Math.min(nz,1);if(!nx||!ny||!nz)continue;
+    const cnt=Math.min(nx*ny*nz,rem[i],mw),vol=cnt*o[0]*o[1]*o[2],sc=rnd?vol*(.5+.5*rnd()):vol;
+    if(!best||sc>best.sc+1e-6)best={i,o,nx,ny,nz,cnt,vol,sc}}});
+  if(!best)continue;
+  const {i,o,cnt}=best,c=cargo[i];
+  const nz=Math.min(best.nz,cnt),ny=Math.min(best.ny,Math.ceil(cnt/nz)),nx=Math.ceil(cnt/(nz*ny));
+  let n=0;
+  for(let a=0;a<nx&&n<cnt;a++)for(let b=0;b<ny&&n<cnt;b++)for(let k=0;k<nz&&n<cnt;k++,n++)
+   out.push({x:f.x+a*o[0],y:f.y+b*o[1],z:f.z+k*o[2],l:o[0],b:o[1],h:o[2],t:i});
+  rem[i]-=cnt;wl-=cnt*c.w;
+  const bx=nx*o[0],by=ny*o[1],bz=nz*o[2],md=rnd&&rnd()<.5,add=md?[{x:f.x+bx,y:f.y,z:f.z,l:f.l-bx,b:by,h:f.h},{x:f.x,y:f.y+by,z:f.z,l:f.l,b:f.b-by,h:f.h}]:[
+   {x:f.x+bx,y:f.y,z:f.z,l:f.l-bx,b:f.b,h:f.h},
+   {x:f.x,y:f.y+by,z:f.z,l:bx,b:f.b-by,h:f.h}];
+  if(c.st)add.push({x:f.x,y:f.y,z:f.z+bz,l:bx,b:by,h:f.h-bz});
+  add.forEach(r=>{if(r.l>.5&&r.b>.5&&r.h>.5)free.push(r)})}
+ return out}
+function rng(s){return()=>{s|=0;s=s+0x6D2B79F5|0;let t=Math.imul(s^s>>>15,1|s);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296}}
+function calc(){
+ const C=[+$("#cl").value,+$("#cb").value,+$("#ch").value,+$("#cp").value];
+ left=cargo.map(c=>c.l>0&&c.b>0&&c.h>0&&c.q>0?Math.floor(c.q):0);res=[];
+ const q0=left.slice();let bestR=null,bestL=null,t0=Date.now();for(let it=0;it<400&&(it<2||Date.now()-t0<700);it++){const rnd=it?rng(it):null,l2=q0.slice(),r2=[];for(let n=0;n<40&&l2.some(v=>v>0);n++){const b=packOne(l2,C,rnd);if(!b.length)break;r2.push(b)}const un=l2.reduce((s,v)=>s+v,0),last=r2.length?Math.max(...r2[r2.length-1].map(b=>b.x+b.l)):0,cost=un*1e9+r2.length*1e6+last;if(!bestR||cost<bestR.cost){bestR={cost,r:r2};bestL=l2}}res=bestR.r;left=bestL;
+ cur=0;show()}
+function show(){
+ const C=[+$("#cl").value,+$("#cb").value,+$("#ch").value,+$("#cp").value],name=$("#cs").value;
+ const lost=cargo.map((c,i)=>left[i]>0?`${left[i]} × ${c.n}`:"").filter(Boolean);
+ $("#sum").innerHTML=res.length?`<b>Benötigt: ${res.length} × ${name}</b>`+(lost.length?`<div class="warn">Nicht verladbar (zu groß oder Gewichtsgrenze): ${lost.join(", ")}</div>`:""):`<div class="warn">Nichts verladbar – Maße prüfen.</div>`;
+ $("#tabs").innerHTML=res.length>1?res.map((r,i)=>`<button class="${i==cur?"on":""}" onclick="cur=${i};show()">Container ${i+1}</button>`).join(""):"";
+ const bx=res[cur]||[];
+ const vol=bx.reduce((s,b)=>s+b.l*b.b*b.h,0)/1e6,cap=C[0]*C[1]*C[2]/1e6,wt=bx.reduce((s,b)=>s+cargo[b.t].w,0);
+ const ml=Math.max(0,...bx.map(b=>b.x+b.l)),mh=Math.max(0,...bx.map(b=>b.z+b.h));
+ const f=(v,d=1)=>v.toLocaleString("de-DE",{maximumFractionDigits:d});
+ $("#kpi").innerHTML=[[bx.length,"Stück"],[f(vol/cap*100)+" %","Volumen ("+f(vol,2)+" von "+f(cap,2)+" m³)"],[f(wt,0)+" kg","Gewicht ("+f(wt/C[3]*100)+" % der Nutzlast)"],[f(ml,0)+" cm","belegte Länge"],[f(mh,0)+" cm","max. Höhe"]].map(k=>`<div><b>${k[0]}</b><span>${k[1]}</span></div>`).join("");
+ const cnt=cargo.map((c,i)=>bx.filter(b=>b.t==i).length);
+ $("#lst").innerHTML="<table><thead><tr><th></th><th>Sorte</th><th>Verladen</th><th>Gesamt</th></tr></thead><tbody>"+cargo.map((c,i)=>`<tr><td><i class="dot" style="background:${COL[i]}"></i></td><td>${c.n.replace(/</g,"&lt;")}</td><td>${cnt[i]}</td><td>${res.reduce((s,r)=>s+r.filter(b=>b.t==i).length,0)} / ${Math.floor(c.q)||0}</td></tr>`).join("")+"</tbody></table>";
+ build(bx,C)}
+/* 3D */
+const stage=$("#stage"),R=new THREE.WebGLRenderer({antialias:true,alpha:true}),S=new THREE.Scene(),cam=new THREE.PerspectiveCamera(40,1,10,30000),G=new THREE.Group();
+stage.appendChild(R.domElement);S.add(G,new THREE.AmbientLight(0xffffff,.7));
+const dl=new THREE.DirectionalLight(0xffffff,.7);dl.position.set(-300,800,500);S.add(dl);
+let az=.7,el=.5,dist=1800,tgt=new THREE.Vector3(0,100,0);
+function draw(){cam.position.set(tgt.x+dist*Math.cos(el)*Math.sin(az),tgt.y+dist*Math.sin(el),tgt.z+dist*Math.cos(el)*Math.cos(az));cam.lookAt(tgt);R.render(S,cam)}
+function size(){const w=stage.clientWidth,h=stage.clientHeight;R.setSize(w,h);cam.aspect=w/h;cam.updateProjectionMatrix();draw()}
+function build(bx,C){
+ while(G.children.length){const o=G.children.pop();o.geometry&&o.geometry.dispose()}
+ const [L,W,H]=C;
+ const wire=new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.BoxGeometry(L,H,W)),new THREE.LineBasicMaterial({color:0x8a96a6}));wire.position.y=H/2;G.add(wire);
+ const door=new THREE.LineLoop(new THREE.BufferGeometry().setFromPoints([[L/2,0,-W/2],[L/2,0,W/2],[L/2,H,W/2],[L/2,H,-W/2]].map(p=>new THREE.Vector3(...p))),new THREE.LineBasicMaterial({color:0xe53935}));G.add(door);
+ if(bx.length){
+  const m=new THREE.InstancedMesh(new THREE.BoxGeometry(1,1,1),new THREE.MeshLambertMaterial(),bx.length),M=new THREE.Matrix4(),q=new THREE.Quaternion(),p=[];
+  bx.forEach((b,i)=>{M.compose(new THREE.Vector3(b.x+b.l/2-L/2,b.z+b.h/2,b.y+b.b/2-W/2),q,new THREE.Vector3(b.l,b.h,b.b));m.setMatrixAt(i,M);m.setColorAt(i,new THREE.Color(COL[b.t]));
+   const x0=b.x-L/2,x1=x0+b.l,y0=b.z,y1=y0+b.h,z0=b.y-W/2,z1=z0+b.b,v=[[x0,y0,z0],[x1,y0,z0],[x1,y0,z1],[x0,y0,z1],[x0,y1,z0],[x1,y1,z0],[x1,y1,z1],[x0,y1,z1]];
+   [[0,1],[1,2],[2,3],[3,0],[4,5],[5,6],[6,7],[7,4],[0,4],[1,5],[2,6],[3,7]].forEach(e=>p.push(...v[e[0]],...v[e[1]]))});
+  G.add(m);const g=new THREE.BufferGeometry();g.setAttribute("position",new THREE.Float32BufferAttribute(p,3));
+  G.add(new THREE.LineSegments(g,new THREE.LineBasicMaterial({color:0x000000,transparent:true,opacity:.4})))}
+ tgt.set(0,H/3,0);dist=Math.max(L,W*2,H*2)*1.5;draw()}
+let drag=null;
+stage.addEventListener("pointerdown",e=>{drag=[e.clientX,e.clientY];stage.setPointerCapture(e.pointerId)});
+stage.addEventListener("pointerup",()=>drag=null);
+stage.addEventListener("pointermove",e=>{if(!drag)return;az-=(e.clientX-drag[0])*.008;el=Math.max(.05,Math.min(1.5,el+(e.clientY-drag[1])*.008));drag=[e.clientX,e.clientY];draw()});
+stage.addEventListener("wheel",e=>{e.preventDefault();dist*=e.deltaY>0?1.08:.92;draw()},{passive:false});
+window.addEventListener("resize",size);
+table();pick();size();calc();
+</script></main></body></html>
